@@ -11,6 +11,7 @@ type Installment = {
   vencimento: string;
   competencia: string;
   valor: number; // in cents
+  codigo_barras?: string; // cada parcela tem o seu boleto
 };
 
 type SplitItem = {
@@ -162,8 +163,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         valor: currentItemValue,
       });
     }
-    setInstallments(newInstallments);
-  }, [formData.valor, formData.data_pagamento, formData.data_competencia, installmentsCount, competenceMode, valueDistribution, isInstallments, isEditing]);
+    // Mexer no valor ou nas datas recalcula a prévia inteira; os boletos já
+    // digitados têm de sobreviver a isso. A 1ª parcela herda o código que
+    // tenha sido digitado antes de marcar o parcelamento.
+    setInstallments(prev => newInstallments.map((inst, i) => ({
+      ...inst,
+      codigo_barras: prev[i]?.codigo_barras ?? (i === 0 ? somenteDigitos(formData.codigo_barras || '') : ''),
+    })));
+  }, [formData.valor, formData.data_pagamento, formData.data_competencia, formData.codigo_barras, installmentsCount, competenceMode, valueDistribution, isInstallments, isEditing]);
   
   const handleFormChange = (field: keyof Lancamento, value: unknown) => {
     setFormData(prev => {
@@ -263,7 +270,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             return;
         }
     }
-    if (codigoBarras && !TAMANHOS_VALIDOS.includes(codigoBarras.length)) {
+    const parcelaComBoletoTorto = isInstallments
+      ? installments.findIndex(i => i.codigo_barras && !TAMANHOS_VALIDOS.includes(i.codigo_barras.length))
+      : -1;
+    if (parcelaComBoletoTorto >= 0) {
+      const parcela = installments[parcelaComBoletoTorto];
+      alert(`O boleto da parcela ${parcelaComBoletoTorto + 1} está com ${parcela.codigo_barras!.length} dígitos. Um boleto tem 47 (banco), 48 (concessionária) ou 44 (código de barras). Confira ou deixe em branco para cadastrar depois.`);
+      return;
+    }
+
+    if (!isInstallments && codigoBarras && !TAMANHOS_VALIDOS.includes(codigoBarras.length)) {
       alert(`O código de barras está com ${codigoBarras.length} dígitos. Um boleto tem 47 (banco), 48 (concessionária) ou 44 (código de barras). Confira ou apague o campo.`);
       return;
     }
@@ -360,9 +376,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 unidade_id: formData.unidade_id || user.unidade_id || undefined,
                 created_by: user.id,
                 split_revenue: installmentSplitRevenue,
-                // Cada parcela tem o seu boleto: o código digitado fica na
-                // primeira, as outras entram em branco para cadastrar depois.
-                codigo_barras: index === 0 ? (codigoBarras || null) : null,
+                // Cada parcela tem o seu boleto; o que ficar em branco se
+                // cadastra depois, abrindo a parcela.
+                codigo_barras: inst.codigo_barras || null,
             };
         });
 
@@ -490,7 +506,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 />
             </FormField>
             {/* O boleto chega na mão de quem cadastra a conta e falta para quem
-                paga. Guardado aqui, na hora de pagar basta copiar. */}
+                paga. Guardado aqui, na hora de pagar basta copiar. Em
+                parcelamento cada parcela tem o seu, então o campo passa para a
+                prévia das parcelas — um lugar só por vez, para não ter dúvida
+                de onde o código foi. */}
+            {isInstallments && !isEditing ? (
+            <div className="text-xs bg-slate-50 border border-slate-200 text-slate-600 rounded-lg px-3 py-2">
+                <strong className="text-slate-700">Código de barras:</strong> em lançamento parcelado, o boleto de cada
+                parcela vai na coluna <span className="font-semibold">Boleto</span> da prévia, aqui embaixo. Pode deixar em
+                branco e cadastrar depois, abrindo a parcela.
+            </div>
+            ) : (
             <FormField label="Código de barras do boleto (Opcional)">
                 <div className="flex gap-2">
                     <input
@@ -521,6 +547,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     </p>
                 )}
             </FormField>
+            )}
              <FormField label="Conta / Banco">
                 <select className="w-full border border-slate-300 rounded-lg p-2 bg-white" value={formData.banco_id} onChange={e => handleFormChange('banco_id', e.target.value)}><option value="">Selecionar conta...</option>{bancos.map(b => <option key={b.id} value={b.id}>{b.nome}</option>)}</select>
             </FormField>
@@ -627,11 +654,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                  </div>
                  {isInstallments && installments.length > 0 && (
                      <div className="bg-sky-50/50 p-4 rounded-lg border border-sky-200/80 md:col-span-2">
-                        <h4 className="font-semibold text-sky-800 text-sm mb-2">Prévia das Parcelas (Editável)</h4>
+                        <h4 className="font-semibold text-sky-800 text-sm mb-1">Prévia das Parcelas (Editável)</h4>
+                        <p className="text-xs text-sky-800/80 mb-2">
+                            Tem os boletos de todas as parcelas? Cole cada um na sua linha. Se o carnê chega mês a mês, deixe
+                            em branco — depois abra a parcela em Lançamentos e cole lá.
+                        </p>
                         <div className="max-h-48 overflow-y-auto">
                         <table className="w-full text-sm">
                             <thead><tr className="text-left text-sky-700 font-medium">
-                                <th className="p-1 w-8">#</th><th className="p-1">Vencimento</th><th className="p-1">Competência</th><th className="p-1 text-right">Valor</th>
+                                <th className="p-1 w-8">#</th><th className="p-1">Vencimento</th><th className="p-1">Competência</th><th className="p-1 text-right">Valor</th><th className="p-1">Boleto (opcional)</th>
                             </tr></thead>
                             <tbody>{installments.map((inst, i) => (
                                 <tr key={inst.id}>
@@ -639,6 +670,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                     <td className="p-1"><input type="date" value={inst.vencimento} onChange={e => handleInstallmentChange(inst.id, 'vencimento', e.target.value)} className="w-full border border-slate-300 rounded p-1 bg-white" /></td>
                                     <td className="p-1"><input type="date" value={inst.competencia} onChange={e => handleInstallmentChange(inst.id, 'competencia', e.target.value)} className="w-full border border-slate-300 rounded p-1 bg-white" /></td>
                                     <td className="p-1"><input type="number" value={inst.valor/100} onChange={e => handleInstallmentChange(inst.id, 'valor', Math.round(parseFloat(e.target.value)*100))} className="w-full border border-slate-300 rounded p-1 bg-white text-right" /></td>
+                                    <td className="p-1">
+                                        <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            placeholder="cole o boleto desta parcela"
+                                            title={problemaDoCodigo(inst.codigo_barras || '') || 'Linha digitável desta parcela'}
+                                            value={inst.codigo_barras || ''}
+                                            onChange={e => handleInstallmentChange(inst.id, 'codigo_barras', somenteDigitos(e.target.value).slice(0, 48))}
+                                            className={`w-full border rounded p-1 bg-white font-mono text-xs min-w-[18rem] ${problemaDoCodigo(inst.codigo_barras || '') ? 'border-amber-400 bg-amber-50' : 'border-slate-300'}`}
+                                        />
+                                    </td>
                                 </tr>
                             ))}</tbody>
                         </table>
