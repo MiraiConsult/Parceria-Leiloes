@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Lancamento, User, Banco, Categoria, Leilao, Unidade } from '../types';
 import { formatCurrency, parseDate } from '../utils/format';
-import { X, Loader, Plus, Save, Trash2 } from 'lucide-react';
+import { X, Loader, Plus, Save, Trash2, Copy, Check } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import SearchableSelect from './SearchableSelect';
+import { somenteDigitos, formatarCodigo, problemaDoCodigo, TAMANHOS_VALIDOS } from '../utils/boleto';
 
 type Installment = {
   id: string;
@@ -52,6 +53,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 }) => {
   const [formData, setFormData] = useState<Partial<Lancamento>>(transaction || {});
   const [modalLoading, setModalLoading] = useState(false);
+  const [codigoCopiado, setCodigoCopiado] = useState(false);
   
   // Installment State
   const [isInstallments, setIsInstallments] = useState(false);
@@ -219,6 +221,20 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     </>
   );
 
+  // O boleto é guardado só em dígito; a formatação é para ler na tela.
+  const codigoBarras = useMemo(() => somenteDigitos(formData.codigo_barras || ''), [formData.codigo_barras]);
+  const problemaCodigo = useMemo(() => problemaDoCodigo(codigoBarras), [codigoBarras]);
+
+  const copiarCodigo = async () => {
+    try {
+      await navigator.clipboard.writeText(codigoBarras);
+      setCodigoCopiado(true);
+      setTimeout(() => setCodigoCopiado(false), 2000);
+    } catch {
+      alert('Não foi possível copiar automaticamente. Selecione o número e copie à mão.');
+    }
+  };
+
   const handleSave = async () => {
     // --- Validation Start ---
     const requiredFields: (keyof Lancamento)[] = ['valor', 'data_pagamento', 'data_competencia', 'banco_id'];
@@ -247,6 +263,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             return;
         }
     }
+    if (codigoBarras && !TAMANHOS_VALIDOS.includes(codigoBarras.length)) {
+      alert(`O código de barras está com ${codigoBarras.length} dígitos. Um boleto tem 47 (banco), 48 (concessionária) ou 44 (código de barras). Confira ou apague o campo.`);
+      return;
+    }
     // --- Validation End ---
 
     setModalLoading(true);
@@ -269,6 +289,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             split_revenue: isSplit ? splitItems.map(i => ({ categoria_id: i.categoria_id, valor: Math.round(i.valor), leilao_id: i.leilao_id || null, fornecedor: i.fornecedor || '' })) : null,
             leilao_id: formData.leilao_id || null,
             unidade_id: formData.unidade_id || null,
+            codigo_barras: codigoBarras || null,
         };
         
         // Remove id and other fields that shouldn't be updated directly
@@ -339,6 +360,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 unidade_id: formData.unidade_id || user.unidade_id || undefined,
                 created_by: user.id,
                 split_revenue: installmentSplitRevenue,
+                // Cada parcela tem o seu boleto: o código digitado fica na
+                // primeira, as outras entram em branco para cadastrar depois.
+                codigo_barras: index === 0 ? (codigoBarras || null) : null,
             };
         });
 
@@ -369,6 +393,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             unidade_id: formData.unidade_id || user.unidade_id || undefined,
             created_by: user.id,
             split_revenue: isSplit ? splitItems.map(i => ({ categoria_id: i.categoria_id, valor: Math.round(i.valor), leilao_id: i.leilao_id || null, fornecedor: i.fornecedor || '' })) : null,
+            codigo_barras: codigoBarras || null,
         };
 
         // Remove null/undefined properties before insert
@@ -463,6 +488,38 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     value={formData.fornecedor || ''}
                     onChange={e => handleFormChange('fornecedor', e.target.value)}
                 />
+            </FormField>
+            {/* O boleto chega na mão de quem cadastra a conta e falta para quem
+                paga. Guardado aqui, na hora de pagar basta copiar. */}
+            <FormField label="Código de barras do boleto (Opcional)">
+                <div className="flex gap-2">
+                    <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Cole ou leia a linha digitável do boleto"
+                        className={`w-full border rounded-lg p-2 font-mono text-sm ${problemaCodigo ? 'border-amber-400 bg-amber-50' : 'border-slate-300'}`}
+                        value={problemaCodigo ? codigoBarras : formatarCodigo(codigoBarras)}
+                        onChange={e => handleFormChange('codigo_barras', somenteDigitos(e.target.value).slice(0, 48))}
+                    />
+                    <button
+                        type="button"
+                        title="Copiar o código para pagar"
+                        disabled={!codigoBarras}
+                        onClick={copiarCodigo}
+                        className="px-3 border border-slate-300 rounded-lg bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                    >
+                        {codigoCopiado ? <Check size={18} className="text-emerald-600" /> : <Copy size={18} />}
+                    </button>
+                </div>
+                {problemaCodigo ? (
+                    <p className="text-xs text-amber-700 mt-1.5">{problemaCodigo}</p>
+                ) : (
+                    <p className="text-xs text-slate-500 mt-1.5">
+                        {codigoBarras
+                            ? `${codigoBarras.length} dígitos · quem for pagar copia daqui`
+                            : 'Quem for pagar copia daqui, sem precisar procurar o boleto.'}
+                    </p>
+                )}
             </FormField>
              <FormField label="Conta / Banco">
                 <select className="w-full border border-slate-300 rounded-lg p-2 bg-white" value={formData.banco_id} onChange={e => handleFormChange('banco_id', e.target.value)}><option value="">Selecionar conta...</option>{bancos.map(b => <option key={b.id} value={b.id}>{b.nome}</option>)}</select>
