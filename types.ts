@@ -96,6 +96,9 @@ export interface Lancamento {
   // essa pessoa diga a rubrica e o centro de custo.
   classificar_por?: string | null;
   classificado_em?: string | null;
+  // Linha digitável do boleto, só dígitos (44, 47 ou 48). Quem cadastra a
+  // conta tem o boleto na mão; quem paga, não.
+  codigo_barras?: string | null;
 }
 
 export interface PrevisaoItem {

@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Lancamento, User, Banco, Categoria, Leilao, Unidade, UnvalidatedTransaction, TransactionFilters } from '../types';
 import { formatCurrency, formatDate, parseDate } from '../utils/format';
-import { Check, X, Search, Filter, FileInput, Plus, Pencil, Trash2, Loader, ArrowUp, ArrowDown, ArrowUpDown, GripVertical, Printer, Clock, FileDown, Link2, Tags } from 'lucide-react';
+import { Check, X, Search, Filter, FileInput, Plus, Pencil, Trash2, Loader, ArrowUp, ArrowDown, ArrowUpDown, GripVertical, Printer, Clock, FileDown, Link2, Tags, Copy } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { ImportModal } from './ImportModal';
 import { generateLancamentosTemplate } from '../utils/importExport';
@@ -80,6 +80,19 @@ const Transactions: React.FC<TransactionsProps> = ({
   const [localFilters, setLocalFilters] = useState<TransactionFilters>(filters);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showSplits, setShowSplits] = useState<boolean>(true);
+  // Qual boleto acabou de ser copiado, só para dar o retorno na etiqueta.
+  const [boletoCopiado, setBoletoCopiado] = useState<string | null>(null);
+
+  const copiarBoleto = async (t: Lancamento) => {
+    if (!t.codigo_barras) return;
+    try {
+      await navigator.clipboard.writeText(t.codigo_barras);
+      setBoletoCopiado(t.id);
+      setTimeout(() => setBoletoCopiado(null), 2000);
+    } catch {
+      alert(`Não foi possível copiar automaticamente. O código é:\n\n${t.codigo_barras}`);
+    }
+  };
 
   // Sync local filters if global filters change
   useEffect(() => {
@@ -701,6 +714,19 @@ const Transactions: React.FC<TransactionsProps> = ({
                                           <span className="ml-1.5 inline-flex items-center gap-1 text-xs font-normal text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded no-print" title="Bateu com o extrato do banco; falta aprovar">
                                             <Link2 size={11} /> conciliado
                                           </span>
+                                        )}
+                                        {/* Quem paga não precisa abrir o lançamento: a etiqueta copia o código. */}
+                                        {t.codigo_barras && (
+                                          <button
+                                            type="button"
+                                            onClick={e => { e.stopPropagation(); copiarBoleto(t); }}
+                                            className="ml-1.5 inline-flex items-center gap-1 text-xs font-normal text-emerald-900 bg-emerald-100 hover:bg-emerald-200 px-1.5 py-0.5 rounded no-print"
+                                            title="Copiar o código de barras do boleto"
+                                          >
+                                            {boletoCopiado === t.id
+                                              ? <><Check size={11} /> copiado</>
+                                              : <><Copy size={11} /> boleto</>}
+                                          </button>
                                         )}
                                     </td>
                                     <td className="px-6 py-4 font-medium text-slate-600">{t.fornecedor}</td>
