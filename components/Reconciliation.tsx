@@ -6,6 +6,7 @@ import { supabase } from '../supabaseClient';
 import MultiSelectFilter from './MultiSelectFilter';
 import OfxImportModal from './OfxImportModal';
 import DatePickerInput from './DatePickerInput';
+import { pertenceAoLeilao, rotuloLeilao } from '../utils/leilao';
 import * as XLSX from 'xlsx';
 
 interface ReconciliationProps {
@@ -137,7 +138,8 @@ const Reconciliation: React.FC<ReconciliationProps> = ({
       const matchesUnidades = selectedUnidades.size === 0 || (t.unidade_id ? selectedUnidades.has(t.unidade_id) : true);
       if (!matchesUnidades) continue;
 
-      const matchesLeilao = leilaoFilter.size === 0 || (t.leilao_id ? leilaoFilter.has(t.leilao_id) : false);
+      // Mesmo caso de Lançamentos: o leilão também mora nas fatias da divisão.
+      const matchesLeilao = pertenceAoLeilao(t, leilaoFilter);
       if (!matchesLeilao) continue;
 
       const matchesRubrica = rubricaFilter.size === 0 || (t.categoria_id ? rubricaFilter.has(t.categoria_id) : false);
@@ -440,7 +442,7 @@ const Reconciliation: React.FC<ReconciliationProps> = ({
                     <td className="px-6 py-4 text-slate-900">{t.descricao}<span className="block text-xs text-slate-400 font-medium">{t.fornecedor}</span></td>
                     <td className="px-6 py-4 text-slate-500 truncate max-w-xs">{t.categoria_id ? categoryMap.get(t.categoria_id) : ''}</td>
                     <td className="px-6 py-4 text-slate-500">{bancoMap.get(t.banco_id)}</td>
-                    <td className="px-6 py-4 text-slate-500 truncate max-w-xs">{t.leilao_id ? leilaoMap.get(t.leilao_id) : ''}</td>
+                    <td className="px-6 py-4 text-slate-500 truncate max-w-xs">{rotuloLeilao(t, leilaoMap)}</td>
                     <td className="px-6 py-4 text-slate-500">{t.unidade_id ? unidadeMap.get(t.unidade_id) : ''}</td>
                     <td className="px-6 py-4 text-center">
                        {t.conciliado ? (<span className="inline-flex items-center text-green-600 bg-green-50 px-2 py-1 rounded-full text-xs font-medium"><CheckCircle2 size={12} className="mr-1" /> Conciliado</span>) : (<span className="inline-flex items-center text-amber-700 bg-amber-50 px-2 py-1 rounded-full text-xs font-medium">Pendente</span>)}
