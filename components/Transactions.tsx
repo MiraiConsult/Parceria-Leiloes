@@ -5,6 +5,7 @@ import { Check, X, Search, Filter, FileInput, Plus, Pencil, Trash2, Loader, Arro
 import { supabase } from '../supabaseClient';
 import { ImportModal } from './ImportModal';
 import { generateLancamentosTemplate } from '../utils/importExport';
+import { pertenceAoLeilao, rotuloLeilao } from '../utils/leilao';
 import ValidationView from './Validation';
 import MultiSelectFilter from './MultiSelectFilter';
 
@@ -276,7 +277,9 @@ const Transactions: React.FC<TransactionsProps> = ({
 
       const matchesDate = (!start || txDate >= start) && (!end || txDate <= end);
 
-      const matchesLeilao = filters.leilaoFilter.size === 0 || (t.leilao_id ? filters.leilaoFilter.has(t.leilao_id) : false);
+      // O leilão pode estar só nas fatias da divisão; filtrar pelo cabeçalho
+      // escondia a despesa repartida de quem procurava pelo remate.
+      const matchesLeilao = pertenceAoLeilao(t, filters.leilaoFilter);
       const matchesUnidade = filters.unidadeFilter.size === 0 || (t.unidade_id ? filters.unidadeFilter.has(t.unidade_id) : false);
       const matchesRubrica = filters.rubricaFilter.size === 0 || (t.categoria_id ? filters.rubricaFilter.has(t.categoria_id) : false);
 
@@ -733,7 +736,7 @@ const Transactions: React.FC<TransactionsProps> = ({
                                     <td className="px-6 py-4 text-slate-500 truncate max-w-xs">
                                         {hasSplit ? 'Múltiplas Rubricas' : (t.categoria_id ? categoryMap.get(t.categoria_id) : '')}
                                     </td>
-                                    <td className="px-6 py-4 text-slate-500 truncate max-w-xs">{t.leilao_id ? leilaoMap.get(t.leilao_id) : ''}</td>
+                                    <td className="px-6 py-4 text-slate-500 truncate max-w-xs">{rotuloLeilao(t, leilaoMap)}</td>
                                     <td className="px-6 py-4 text-slate-500">{t.unidade_id ? unidadeMap.get(t.unidade_id) : ''}</td>
                                     <td className={`px-6 py-4 text-right font-medium ${t.tipo === 'receita' ? 'text-green-600' : 'text-red-600'}`}>{t.tipo === 'receita' ? '+' : '-'}{formatCurrency(t.valor)}</td>
                                     <td className="px-6 py-4 text-center no-print"><span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium capitalize ${t.status === 'aprovado' ? 'bg-green-100 text-green-800' : t.status === 'rejeitado' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}`}>{t.status}</span></td>
