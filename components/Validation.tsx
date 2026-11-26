@@ -3,7 +3,7 @@ import { Lancamento, User, Banco, Categoria, Leilao, Unidade, UnvalidatedTransac
 import { parseDateToISO } from '../utils/format';
 import { Loader, Save, Trash2, AlertTriangle, Edit, X, ShieldCheck } from 'lucide-react';
 import { supabase } from '../supabaseClient';
-import { somenteDigitos, TAMANHOS_VALIDOS } from '../utils/boleto';
+import { ehTipoPagamento, adivinharTipo, limparEntrada, problemaDoPagamento } from '../utils/pagamento';
 
 interface ValidationViewProps {
   unvalidated: UnvalidatedTransaction[];
@@ -43,7 +43,7 @@ const ValidationView: React.FC<ValidationViewProps> = ({ unvalidated, setUnvalid
     setLoading(prev => new Set(prev).add(row.id));
     
     const rowErrors: string[] = [];
-    const { 'data_pagamento (DD/MM/YYYY)': data_pagamento, 'data_competencia (DD/MM/YYYY)': data_competencia, descricao, 'valor (ex: 123.45)': valor, 'tipo (receita ou despesa)': tipo, codigo_rubrica, codigo_banco, fornecedor, 'nome_leilao (opcional)': nome_leilao, 'nome_unidade (opcional)': nome_unidade, 'codigo_barras (opcional)': codigo_barras } = row.rowData;
+    const { 'data_pagamento (DD/MM/YYYY)': data_pagamento, 'data_competencia (DD/MM/YYYY)': data_competencia, descricao, 'valor (ex: 123.45)': valor, 'tipo (receita ou despesa)': tipo, codigo_rubrica, codigo_banco, fornecedor, 'nome_leilao (opcional)': nome_leilao, 'nome_unidade (opcional)': nome_unidade, 'pagamento (opcional)': pagamento, 'tipo_pagamento (boleto, pix ou transferencia)': tipo_pagamento, 'codigo_barras (opcional)': codigo_barras } = row.rowData;
 
     // --- Re-Validation Logic ---
     if (!data_pagamento) rowErrors.push("Data de pagamento é obrigatória.");
@@ -83,10 +83,18 @@ const ValidationView: React.FC<ValidationViewProps> = ({ unvalidated, setUnvalid
         rowErrors.push("Data de competência inválida.");
     }
 
-    // Boleto vem da planilha com ponto e espaço; o banco só aceita dígito.
-    const boleto = somenteDigitos(String(codigo_barras ?? ''));
-    if (boleto && !TAMANHOS_VALIDOS.includes(boleto.length)) {
-        rowErrors.push(`Código de barras com ${boleto.length} dígitos — precisa ter 44, 47 ou 48.`);
+    // A coluna velha da planilha (codigo_barras) continua valendo: quem baixou
+    // o modelo antigo não precisa baixar de novo. Sem tipo, deduz do conteúdo.
+    const textoPagamento = String(pagamento ?? codigo_barras ?? '').trim();
+    const tipoDigitado = String(tipo_pagamento ?? '').trim().toLowerCase();
+    const tipoPagamento = ehTipoPagamento(tipoDigitado) ? tipoDigitado : adivinharTipo(textoPagamento);
+    const codigoPagamento = limparEntrada(tipoPagamento, textoPagamento);
+    if (tipoDigitado && !ehTipoPagamento(tipoDigitado)) {
+        rowErrors.push(`Tipo de pagamento "${tipoDigitado}" não existe — use boleto, pix ou transferencia.`);
+    }
+    // Só o boleto trava: formato errado o banco recusa na hora de pagar.
+    if (codigoPagamento && tipoPagamento === 'boleto' && problemaDoPagamento('boleto', codigoPagamento)) {
+        rowErrors.push(problemaDoPagamento('boleto', codigoPagamento));
     }
     
     if (rowErrors.length > 0) {
@@ -114,7 +122,8 @@ const ValidationView: React.FC<ValidationViewProps> = ({ unvalidated, setUnvalid
         created_by: user.id,
         approved_by: user.role === 'admin' ? user.id : null,
         conciliado: false,
-        codigo_barras: boleto || null,
+        pagamento_tipo: codigoPagamento ? tipoPagamento : null,
+        pagamento_codigo: codigoPagamento || null,
     };
     
     const { data, error } = await supabase.from('lancamentos').insert(newLancamento).select().single();
@@ -223,7 +232,8 @@ const ValidationView: React.FC<ValidationViewProps> = ({ unvalidated, setUnvalid
                   <th className="p-3">Cód. Rubrica</th>
                   <th className="p-3">Cód. Banco</th>
                   <th className="p-3">Nome Unidade</th>
-                  <th className="p-3">Cód. Barras</th>
+                  <th className="p-3">Tipo pgto.</th>
+                  <th className="p-3">Como pagar</th>
                   <th className="p-3 w-64">Erros</th>
                   <th className="p-3 text-center">Ações</th>
                 </tr>
@@ -242,7 +252,8 @@ const ValidationView: React.FC<ValidationViewProps> = ({ unvalidated, setUnvalid
                     <td className="p-2"><input type="text" value={row.rowData['codigo_rubrica'] || ''} onChange={(e) => handleRowChange(row.id, 'codigo_rubrica', e.target.value)} className="w-full p-1 border border-gray-300 rounded" /></td>
                     <td className="p-2"><input type="text" value={row.rowData['codigo_banco'] || ''} onChange={(e) => handleRowChange(row.id, 'codigo_banco', e.target.value)} className="w-full p-1 border border-gray-300 rounded" /></td>
                     <td className="p-2"><input type="text" value={row.rowData['nome_unidade (opcional)'] || ''} onChange={(e) => handleRowChange(row.id, 'nome_unidade (opcional)', e.target.value)} className="w-full p-1 border border-gray-300 rounded" /></td>
-                    <td className="p-2"><input type="text" value={row.rowData['codigo_barras (opcional)'] || ''} onChange={(e) => handleRowChange(row.id, 'codigo_barras (opcional)', e.target.value)} className="w-full p-1 border border-gray-300 rounded font-mono text-xs" placeholder="boleto" /></td>
+                    <td className="p-2"><input type="text" value={row.rowData['tipo_pagamento (boleto, pix ou transferencia)'] || ''} onChange={(e) => handleRowChange(row.id, 'tipo_pagamento (boleto, pix ou transferencia)', e.target.value)} className="w-full p-1 border border-gray-300 rounded text-xs" placeholder="boleto / pix / transferencia" /></td>
+                    <td className="p-2"><input type="text" value={row.rowData['pagamento (opcional)'] ?? row.rowData['codigo_barras (opcional)'] ?? ''} onChange={(e) => handleRowChange(row.id, 'pagamento (opcional)', e.target.value)} className="w-full p-1 border border-gray-300 rounded font-mono text-xs" placeholder="código de barras, chave PIX ou dados da conta" /></td>
                     <td className="p-2">
                       <ul className="text-xs text-red-600 space-y-1">
                         {row.errors.map((err, i) => (

@@ -24,7 +24,8 @@ export const generateLancamentosTemplate = () => {
     'fornecedor',
     'nome_leilao (opcional)',
     'nome_unidade (opcional)',
-    'codigo_barras (opcional)',
+    'tipo_pagamento (boleto, pix ou transferencia)',
+    'pagamento (opcional)',
   ];
   const exampleData = [
     {
@@ -38,7 +39,8 @@ export const generateLancamentosTemplate = () => {
       'fornecedor': 'CEMIG',
       'nome_leilao (opcional)': '',
       'nome_unidade (opcional)': 'Matriz Administrativa',
-      'codigo_barras (opcional)': '34191790010104351004791020150008893660000002000',
+      'tipo_pagamento (boleto, pix ou transferencia)': 'boleto',
+      'pagamento (opcional)': '34191790010104351004791020150008893660000002000',
     },
     {
       'data_pagamento (DD/MM/YYYY)': '15/11/2024',
@@ -51,12 +53,13 @@ export const generateLancamentosTemplate = () => {
       'fornecedor': 'Cliente Comprador Y',
       'nome_leilao (opcional)': 'LEILÃO REVOLUTION - 2025',
       'nome_unidade (opcional)': 'Filial Bagé',
-      'codigo_barras (opcional)': '',
+      'tipo_pagamento (boleto, pix ou transferencia)': 'pix',
+      'pagamento (opcional)': 'financeiro@parcerialeiloes.com.br',
     },
   ];
 
   const ws = XLSX.utils.json_to_sheet(exampleData, { header: headers });
-  ws['!cols'] = [ {wch:28}, {wch:32}, {wch:30}, {wch:20}, {wch:25}, {wch:15}, {wch:20}, {wch:25}, {wch:30}, {wch:30}, {wch:50} ];
+  ws['!cols'] = [ {wch:28}, {wch:32}, {wch:30}, {wch:20}, {wch:25}, {wch:15}, {wch:20}, {wch:25}, {wch:30}, {wch:30}, {wch:38}, {wch:50} ];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Lançamentos');
   const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
