@@ -1,3 +1,4 @@
+import { TipoPagamento } from './utils/pagamento';
 import { Json } from "./types/supabase";
 
 export type Role = 'admin' | 'colaborador';
@@ -96,9 +97,11 @@ export interface Lancamento {
   // essa pessoa diga a rubrica e o centro de custo.
   classificar_por?: string | null;
   classificado_em?: string | null;
-  // Linha digitável do boleto, só dígitos (44, 47 ou 48). Quem cadastra a
-  // conta tem o boleto na mão; quem paga, não.
-  codigo_barras?: string | null;
+  // Como pagar: boleto (só dígitos, 44/47/48), chave ou copia e cola do PIX,
+  // ou os dados da conta para transferência. Quem cadastra tem a cobrança na
+  // mão; quem paga, não. Sem tipo o banco recusa o código.
+  pagamento_tipo?: TipoPagamento | null;
+  pagamento_codigo?: string | null;
 }
 
 export interface PrevisaoItem {

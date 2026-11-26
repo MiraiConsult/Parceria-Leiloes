@@ -6,6 +6,11 @@ import { supabase } from '../supabaseClient';
 import { ImportModal } from './ImportModal';
 import { generateLancamentosTemplate } from '../utils/importExport';
 import { pertenceAoLeilao, rotuloLeilao } from '../utils/leilao';
+import { TIPOS_PAGAMENTO, TIPO_PADRAO, ehTipoPagamento, rotuloDoPagamento, TipoPagamento } from '../utils/pagamento';
+
+// Lançamento cadastrado antes de 26/11/2026 tem código e não tem tipo: era boleto.
+const tipoDoPagamento = (t: { pagamento_tipo?: string | null }): TipoPagamento =>
+  ehTipoPagamento(t.pagamento_tipo) ? t.pagamento_tipo : TIPO_PADRAO;
 import ValidationView from './Validation';
 import MultiSelectFilter from './MultiSelectFilter';
 
@@ -81,17 +86,17 @@ const Transactions: React.FC<TransactionsProps> = ({
   const [localFilters, setLocalFilters] = useState<TransactionFilters>(filters);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showSplits, setShowSplits] = useState<boolean>(true);
-  // Qual boleto acabou de ser copiado, só para dar o retorno na etiqueta.
+  // Qual código acabou de ser copiado, só para dar o retorno na etiqueta.
   const [boletoCopiado, setBoletoCopiado] = useState<string | null>(null);
 
   const copiarBoleto = async (t: Lancamento) => {
-    if (!t.codigo_barras) return;
+    if (!t.pagamento_codigo) return;
     try {
-      await navigator.clipboard.writeText(t.codigo_barras);
+      await navigator.clipboard.writeText(t.pagamento_codigo);
       setBoletoCopiado(t.id);
       setTimeout(() => setBoletoCopiado(null), 2000);
     } catch {
-      alert(`Não foi possível copiar automaticamente. O código é:\n\n${t.codigo_barras}`);
+      alert(`Não foi possível copiar automaticamente. O código é:\n\n${t.pagamento_codigo}`);
     }
   };
 
@@ -719,16 +724,16 @@ const Transactions: React.FC<TransactionsProps> = ({
                                           </span>
                                         )}
                                         {/* Quem paga não precisa abrir o lançamento: a etiqueta copia o código. */}
-                                        {t.codigo_barras && (
+                                        {t.pagamento_codigo && (
                                           <button
                                             type="button"
                                             onClick={e => { e.stopPropagation(); copiarBoleto(t); }}
                                             className="ml-1.5 inline-flex items-center gap-1 text-xs font-normal text-emerald-900 bg-emerald-100 hover:bg-emerald-200 px-1.5 py-0.5 rounded no-print"
-                                            title="Copiar o código de barras do boleto"
+                                            title={`Copiar para pagar · ${rotuloDoPagamento(tipoDoPagamento(t), t.pagamento_codigo)}`}
                                           >
                                             {boletoCopiado === t.id
                                               ? <><Check size={11} /> copiado</>
-                                              : <><Copy size={11} /> boleto</>}
+                                              : <><Copy size={11} /> {TIPOS_PAGAMENTO.find(x => x.id === tipoDoPagamento(t))?.curto}</>}
                                           </button>
                                         )}
                                     </td>

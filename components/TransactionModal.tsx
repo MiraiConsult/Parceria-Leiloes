@@ -4,14 +4,17 @@ import { formatCurrency, parseDate } from '../utils/format';
 import { X, Loader, Plus, Save, Trash2, Copy, Check } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import SearchableSelect from './SearchableSelect';
-import { somenteDigitos, formatarCodigo, problemaDoCodigo, TAMANHOS_VALIDOS } from '../utils/boleto';
+import {
+  TipoPagamento, TIPOS_PAGAMENTO, TIPO_PADRAO, DICA_POR_TIPO, ehTipoPagamento,
+  limparEntrada, problemaDoPagamento, rotuloDoPagamento, formatarParaTela,
+} from '../utils/pagamento';
 
 type Installment = {
   id: string;
   vencimento: string;
   competencia: string;
   valor: number; // in cents
-  codigo_barras?: string; // cada parcela tem o seu boleto
+  pagamento_codigo?: string; // cada parcela tem a sua cobrança
 };
 
 type SplitItem = {
@@ -55,6 +58,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [formData, setFormData] = useState<Partial<Lancamento>>(transaction || {});
   const [modalLoading, setModalLoading] = useState(false);
   const [codigoCopiado, setCodigoCopiado] = useState(false);
+  // Tipo é do lançamento inteiro: as parcelas do mesmo carnê vêm todas do
+  // mesmo jeito. Lançamento antigo sem tipo cai em boleto, que é o que era.
+  const tipoPagamento: TipoPagamento = ehTipoPagamento(formData.pagamento_tipo) ? formData.pagamento_tipo : TIPO_PADRAO;
   
   // Installment State
   const [isInstallments, setIsInstallments] = useState(false);
@@ -163,14 +169,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         valor: currentItemValue,
       });
     }
-    // Mexer no valor ou nas datas recalcula a prévia inteira; os boletos já
-    // digitados têm de sobreviver a isso. A 1ª parcela herda o código que
-    // tenha sido digitado antes de marcar o parcelamento.
+    // Mexer no valor ou nas datas recalcula a prévia inteira; os códigos já
+    // digitados têm de sobreviver a isso. A 1ª parcela herda o que tenha sido
+    // digitado antes de marcar o parcelamento.
     setInstallments(prev => newInstallments.map((inst, i) => ({
       ...inst,
-      codigo_barras: prev[i]?.codigo_barras ?? (i === 0 ? somenteDigitos(formData.codigo_barras || '') : ''),
+      pagamento_codigo: prev[i]?.pagamento_codigo ?? (i === 0 ? (formData.pagamento_codigo || '') : ''),
     })));
-  }, [formData.valor, formData.data_pagamento, formData.data_competencia, formData.codigo_barras, installmentsCount, competenceMode, valueDistribution, isInstallments, isEditing]);
+  }, [formData.valor, formData.data_pagamento, formData.data_competencia, formData.pagamento_codigo, installmentsCount, competenceMode, valueDistribution, isInstallments, isEditing]);
   
   const handleFormChange = (field: keyof Lancamento, value: unknown) => {
     setFormData(prev => {
@@ -228,13 +234,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     </>
   );
 
-  // O boleto é guardado só em dígito; a formatação é para ler na tela.
-  const codigoBarras = useMemo(() => somenteDigitos(formData.codigo_barras || ''), [formData.codigo_barras]);
-  const problemaCodigo = useMemo(() => problemaDoCodigo(codigoBarras), [codigoBarras]);
+  // Boleto é guardado só em dígito; PIX sem espaço; transferência como foi
+  // escrito. A formatação é só para ler na tela.
+  const codigoPagamento = useMemo(
+    () => limparEntrada(tipoPagamento, formData.pagamento_codigo || ''),
+    [tipoPagamento, formData.pagamento_codigo],
+  );
+  const problemaCodigo = useMemo(() => problemaDoPagamento(tipoPagamento, codigoPagamento), [tipoPagamento, codigoPagamento]);
+  const dica = DICA_POR_TIPO[tipoPagamento];
+
+  // Trocar o tipo não joga fora o que já foi digitado: só sai o que não serve
+  // para o tipo novo (dígito a mais num boleto, espaço numa chave).
+  const trocarTipoPagamento = (tipo: TipoPagamento) => {
+    setFormData(prev => ({
+      ...prev,
+      pagamento_tipo: tipo,
+      pagamento_codigo: limparEntrada(tipo, prev.pagamento_codigo || ''),
+    }));
+  };
 
   const copiarCodigo = async () => {
     try {
-      await navigator.clipboard.writeText(codigoBarras);
+      await navigator.clipboard.writeText(codigoPagamento);
       setCodigoCopiado(true);
       setTimeout(() => setCodigoCopiado(false), 2000);
     } catch {
@@ -270,17 +291,18 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             return;
         }
     }
-    const parcelaComBoletoTorto = isInstallments
-      ? installments.findIndex(i => i.codigo_barras && !TAMANHOS_VALIDOS.includes(i.codigo_barras.length))
+    // Só o boleto trava, porque formato errado o banco recusa. Em PIX e
+    // transferência o aviso fica na tela e salvar é decisão de quem cadastrou.
+    const parcelaTorta = isInstallments && tipoPagamento === 'boleto'
+      ? installments.findIndex(i => i.pagamento_codigo && problemaDoPagamento('boleto', i.pagamento_codigo))
       : -1;
-    if (parcelaComBoletoTorto >= 0) {
-      const parcela = installments[parcelaComBoletoTorto];
-      alert(`O boleto da parcela ${parcelaComBoletoTorto + 1} está com ${parcela.codigo_barras!.length} dígitos. Um boleto tem 47 (banco), 48 (concessionária) ou 44 (código de barras). Confira ou deixe em branco para cadastrar depois.`);
+    if (parcelaTorta >= 0) {
+      alert(`Parcela ${parcelaTorta + 1}: ${problemaDoPagamento('boleto', installments[parcelaTorta].pagamento_codigo || '')}\n\nConfira ou deixe em branco para cadastrar depois.`);
       return;
     }
 
-    if (!isInstallments && codigoBarras && !TAMANHOS_VALIDOS.includes(codigoBarras.length)) {
-      alert(`O código de barras está com ${codigoBarras.length} dígitos. Um boleto tem 47 (banco), 48 (concessionária) ou 44 (código de barras). Confira ou apague o campo.`);
+    if (!isInstallments && tipoPagamento === 'boleto' && problemaCodigo) {
+      alert(`${problemaCodigo}\n\nConfira, apague o campo ou troque o tipo de pagamento.`);
       return;
     }
     // --- Validation End ---
@@ -305,7 +327,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             split_revenue: isSplit ? splitItems.map(i => ({ categoria_id: i.categoria_id, valor: Math.round(i.valor), leilao_id: i.leilao_id || null, fornecedor: i.fornecedor || '' })) : null,
             leilao_id: formData.leilao_id || null,
             unidade_id: formData.unidade_id || null,
-            codigo_barras: codigoBarras || null,
+            pagamento_tipo: codigoPagamento ? tipoPagamento : null,
+            pagamento_codigo: codigoPagamento || null,
         };
         
         // Remove id and other fields that shouldn't be updated directly
@@ -376,9 +399,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 unidade_id: formData.unidade_id || user.unidade_id || undefined,
                 created_by: user.id,
                 split_revenue: installmentSplitRevenue,
-                // Cada parcela tem o seu boleto; o que ficar em branco se
+                // Cada parcela tem o seu código; o que ficar em branco se
                 // cadastra depois, abrindo a parcela.
-                codigo_barras: inst.codigo_barras || null,
+                pagamento_tipo: inst.pagamento_codigo ? tipoPagamento : null,
+                pagamento_codigo: inst.pagamento_codigo || null,
             };
         });
 
@@ -409,7 +433,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             unidade_id: formData.unidade_id || user.unidade_id || undefined,
             created_by: user.id,
             split_revenue: isSplit ? splitItems.map(i => ({ categoria_id: i.categoria_id, valor: Math.round(i.valor), leilao_id: i.leilao_id || null, fornecedor: i.fornecedor || '' })) : null,
-            codigo_barras: codigoBarras || null,
+            pagamento_tipo: codigoPagamento ? tipoPagamento : null,
+            pagamento_codigo: codigoPagamento || null,
         };
 
         // Remove null/undefined properties before insert
@@ -505,34 +530,67 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     onChange={e => handleFormChange('fornecedor', e.target.value)}
                 />
             </FormField>
-            {/* O boleto chega na mão de quem cadastra a conta e falta para quem
-                paga. Guardado aqui, na hora de pagar basta copiar. Em
-                parcelamento cada parcela tem o seu, então o campo passa para a
-                prévia das parcelas — um lugar só por vez, para não ter dúvida
-                de onde o código foi. */}
-            {isInstallments && !isEditing ? (
-            <div className="text-xs bg-slate-50 border border-slate-200 text-slate-600 rounded-lg px-3 py-2">
-                <strong className="text-slate-700">Código de barras:</strong> em lançamento parcelado, o boleto de cada
-                parcela vai na coluna <span className="font-semibold">Boleto</span> da prévia, aqui embaixo. Pode deixar em
-                branco e cadastrar depois, abrindo a parcela.
-            </div>
-            ) : (
-            <FormField label="Código de barras do boleto (Opcional)">
+            {/* A cobrança chega na mão de quem cadastra a conta e falta para
+                quem paga. Guardada aqui, na hora de pagar basta copiar. Nem
+                toda conta tem código de barras — guia do FGTS e muita conta só
+                vêm com chave PIX ou QR Code —, então o tipo é escolhido aqui e
+                o campo muda com ele. Em parcelamento cada parcela tem a sua, e
+                o campo passa para a prévia: um lugar só por vez, para não ter
+                dúvida de onde o código foi. */}
+            <div className="md:col-span-2">
+                <div className="flex flex-wrap items-center gap-2 mb-2">
+                    <span className="text-sm font-medium text-slate-500">Como pagar (Opcional)</span>
+                    <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden bg-white">
+                        {TIPOS_PAGAMENTO.map(t => (
+                            <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => trocarTipoPagamento(t.id)}
+                                className={`px-3 py-1.5 text-xs font-semibold transition-colors border-r border-slate-200 last:border-r-0 ${
+                                    tipoPagamento === t.id
+                                        ? 'bg-sky-600 text-white'
+                                        : 'bg-white text-slate-600 hover:bg-slate-50'
+                                }`}
+                            >
+                                {t.rotulo}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+                {isInstallments && !isEditing ? (
+                <div className="text-xs bg-slate-50 border border-slate-200 text-slate-600 rounded-lg px-3 py-2">
+                    Em lançamento parcelado, o código de cada parcela vai na coluna
+                    <span className="font-semibold"> Como pagar</span> da prévia, aqui embaixo — todas como
+                    <span className="font-semibold"> {TIPOS_PAGAMENTO.find(t => t.id === tipoPagamento)?.rotulo.toLowerCase()}</span>.
+                    Pode deixar em branco e cadastrar depois, abrindo a parcela.
+                </div>
+                ) : (
+                <>
                 <div className="flex gap-2">
+                    {tipoPagamento === 'transferencia' ? (
+                    <textarea
+                        rows={3}
+                        placeholder={dica.placeholder}
+                        className="w-full border border-slate-300 rounded-lg p-2 text-sm"
+                        value={codigoPagamento}
+                        onChange={e => handleFormChange('pagamento_codigo', limparEntrada('transferencia', e.target.value))}
+                    />
+                    ) : (
                     <input
                         type="text"
-                        inputMode="numeric"
-                        placeholder="Cole ou leia a linha digitável do boleto"
+                        inputMode={tipoPagamento === 'boleto' ? 'numeric' : 'text'}
+                        placeholder={dica.placeholder}
                         className={`w-full border rounded-lg p-2 font-mono text-sm ${problemaCodigo ? 'border-amber-400 bg-amber-50' : 'border-slate-300'}`}
-                        value={problemaCodigo ? codigoBarras : formatarCodigo(codigoBarras)}
-                        onChange={e => handleFormChange('codigo_barras', somenteDigitos(e.target.value).slice(0, 48))}
+                        value={formatarParaTela(tipoPagamento, codigoPagamento)}
+                        onChange={e => handleFormChange('pagamento_codigo', limparEntrada(tipoPagamento, e.target.value))}
                     />
+                    )}
                     <button
                         type="button"
-                        title="Copiar o código para pagar"
-                        disabled={!codigoBarras}
+                        title="Copiar para pagar"
+                        disabled={!codigoPagamento}
                         onClick={copiarCodigo}
-                        className="px-3 border border-slate-300 rounded-lg bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                        className="px-3 border border-slate-300 rounded-lg bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 self-start py-2"
                     >
                         {codigoCopiado ? <Check size={18} className="text-emerald-600" /> : <Copy size={18} />}
                     </button>
@@ -541,13 +599,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     <p className="text-xs text-amber-700 mt-1.5">{problemaCodigo}</p>
                 ) : (
                     <p className="text-xs text-slate-500 mt-1.5">
-                        {codigoBarras
-                            ? `${codigoBarras.length} dígitos · quem for pagar copia daqui`
-                            : 'Quem for pagar copia daqui, sem precisar procurar o boleto.'}
+                        {codigoPagamento
+                            ? `${rotuloDoPagamento(tipoPagamento, codigoPagamento)} · quem for pagar copia daqui`
+                            : dica.ajuda}
                     </p>
                 )}
-            </FormField>
-            )}
+                </>
+                )}
+            </div>
              <FormField label="Conta / Banco">
                 <select className="w-full border border-slate-300 rounded-lg p-2 bg-white" value={formData.banco_id} onChange={e => handleFormChange('banco_id', e.target.value)}><option value="">Selecionar conta...</option>{bancos.map(b => <option key={b.id} value={b.id}>{b.nome}</option>)}</select>
             </FormField>
@@ -656,13 +715,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                      <div className="bg-sky-50/50 p-4 rounded-lg border border-sky-200/80 md:col-span-2">
                         <h4 className="font-semibold text-sky-800 text-sm mb-1">Prévia das Parcelas (Editável)</h4>
                         <p className="text-xs text-sky-800/80 mb-2">
-                            Tem os boletos de todas as parcelas? Cole cada um na sua linha. Se o carnê chega mês a mês, deixe
+                            Tem o código de todas as parcelas? Cole cada um na sua linha. Se a cobrança chega mês a mês, deixe
                             em branco — depois abra a parcela em Lançamentos e cole lá.
                         </p>
                         <div className="max-h-48 overflow-y-auto">
                         <table className="w-full text-sm">
                             <thead><tr className="text-left text-sky-700 font-medium">
-                                <th className="p-1 w-8">#</th><th className="p-1">Vencimento</th><th className="p-1">Competência</th><th className="p-1 text-right">Valor</th><th className="p-1">Boleto (opcional)</th>
+                                <th className="p-1 w-8">#</th><th className="p-1">Vencimento</th><th className="p-1">Competência</th><th className="p-1 text-right">Valor</th><th className="p-1">Como pagar · {TIPOS_PAGAMENTO.find(t => t.id === tipoPagamento)?.curto} (opcional)</th>
                             </tr></thead>
                             <tbody>{installments.map((inst, i) => (
                                 <tr key={inst.id}>
@@ -673,12 +732,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                     <td className="p-1">
                                         <input
                                             type="text"
-                                            inputMode="numeric"
-                                            placeholder="cole o boleto desta parcela"
-                                            title={problemaDoCodigo(inst.codigo_barras || '') || 'Linha digitável desta parcela'}
-                                            value={inst.codigo_barras || ''}
-                                            onChange={e => handleInstallmentChange(inst.id, 'codigo_barras', somenteDigitos(e.target.value).slice(0, 48))}
-                                            className={`w-full border rounded p-1 bg-white font-mono text-xs min-w-[18rem] ${problemaDoCodigo(inst.codigo_barras || '') ? 'border-amber-400 bg-amber-50' : 'border-slate-300'}`}
+                                            inputMode={tipoPagamento === 'boleto' ? 'numeric' : 'text'}
+                                            placeholder={dica.placeholder}
+                                            title={problemaDoPagamento(tipoPagamento, inst.pagamento_codigo || '') || 'Como pagar esta parcela'}
+                                            value={inst.pagamento_codigo || ''}
+                                            onChange={e => handleInstallmentChange(inst.id, 'pagamento_codigo', limparEntrada(tipoPagamento, e.target.value))}
+                                            className={`w-full border rounded p-1 bg-white font-mono text-xs min-w-[18rem] ${problemaDoPagamento(tipoPagamento, inst.pagamento_codigo || '') ? 'border-amber-400 bg-amber-50' : 'border-slate-300'}`}
                                         />
                                     </td>
                                 </tr>
