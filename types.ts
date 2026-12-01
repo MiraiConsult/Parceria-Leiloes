@@ -102,6 +102,10 @@ export interface Lancamento {
   // mão; quem paga, não. Sem tipo o banco recusa o código.
   pagamento_tipo?: TipoPagamento | null;
   pagamento_codigo?: string | null;
+  // Excluir não apaga a linha: carimba a lixeira. Toda leitura normal filtra
+  // `apagado_em is null` — quem esquecer disso soma de novo o que foi excluído.
+  apagado_em?: string | null;
+  apagado_por?: string | null;
 }
 
 export interface PrevisaoItem {

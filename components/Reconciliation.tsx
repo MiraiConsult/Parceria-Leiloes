@@ -249,7 +249,11 @@ const Reconciliation: React.FC<ReconciliationProps> = ({
     const actionIds = new Set(ids);
     setLoadingActions(prev => new Set([...prev, ...actionIds]));
     
-    const { error } = await supabase.from('lancamentos').delete().in('id', ids);
+    // Vai para a lixeira, não some: conciliação errada se desfaz em um clique.
+    const { error } = await supabase
+      .from('lancamentos')
+      .update({ apagado_em: new Date().toISOString(), apagado_por: user?.id || null })
+      .in('id', ids);
 
     if (error) {
       alert(`Erro ao excluir: ${error.message}`);

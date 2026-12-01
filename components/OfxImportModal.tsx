@@ -301,6 +301,9 @@ export const OfxImportModal: React.FC<OfxImportModalProps> = ({
     const { data, error } = await supabase
       .from('lancamentos')
       .select('*')
+      // O que está na lixeira não conta como duplicado: senão o extrato
+      // reimportado não traz de volta o que a pessoa apagou por engano.
+      .is('apagado_em', null)
       .eq('banco_id', bancoId)
       .gte('data_pagamento', datas[0])
       .lte('data_pagamento', datas[datas.length - 1]);
