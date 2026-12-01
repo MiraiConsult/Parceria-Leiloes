@@ -74,7 +74,9 @@ const Transactions: React.FC<TransactionsProps> = ({
     });
     return [...mapa.values()].sort((a, b) => b.chave.localeCompare(a.chave));
   }, [transactions]);
-  const unidadeMap = useMemo(() => new Map(unidades.map(u => [u.id, u.nome])), [unidades]);
+  // A coluna da tabela mostra o banco: quem paga quer saber de qual conta sai.
+  // A unidade continua valendo como filtro.
+  const bancoMap = useMemo(() => new Map(bancos.map(b => [b.id, b.nome])), [bancos]);
 
   // State for drag-and-drop reordering
   const [manualOrder, setManualOrder] = useState<Lancamento[] | null>(null);
@@ -655,7 +657,7 @@ const Transactions: React.FC<TransactionsProps> = ({
                           <SortableHeader sortKey="fornecedor" label="Fornecedor" />
                           <th className="px-6 py-4 text-left font-medium">Rubrica</th>
                           <SortableHeader sortKey="leilao" label="Leilão" />
-                          <th className="px-6 py-4 text-left font-medium">Unidade</th>
+                          <th className="px-6 py-4 text-left font-medium">Banco</th>
                           <SortableHeader sortKey="valor" label="Valor" align="right" />
                           <SortableHeader sortKey="status" label="Status" align="center" className="no-print" />
                           <th className="px-6 py-4 text-right no-print">Ações</th>
@@ -742,7 +744,7 @@ const Transactions: React.FC<TransactionsProps> = ({
                                         {hasSplit ? 'Múltiplas Rubricas' : (t.categoria_id ? categoryMap.get(t.categoria_id) : '')}
                                     </td>
                                     <td className="px-6 py-4 text-slate-500 truncate max-w-xs">{rotuloLeilao(t, leilaoMap)}</td>
-                                    <td className="px-6 py-4 text-slate-500">{t.unidade_id ? unidadeMap.get(t.unidade_id) : ''}</td>
+                                    <td className="px-6 py-4 text-slate-500">{t.banco_id ? bancoMap.get(t.banco_id) : ''}</td>
                                     <td className={`px-6 py-4 text-right font-medium ${t.tipo === 'receita' ? 'text-green-600' : 'text-red-600'}`}>{t.tipo === 'receita' ? '+' : '-'}{formatCurrency(t.valor)}</td>
                                     <td className="px-6 py-4 text-center no-print"><span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium capitalize ${t.status === 'aprovado' ? 'bg-green-100 text-green-800' : t.status === 'rejeitado' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}`}>{t.status}</span></td>
                                     <td className="px-6 py-4 text-right no-print">
