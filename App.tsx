@@ -201,8 +201,11 @@ function App() {
   };
 
   const handleDeleteFromModal = async (id: string) => {
-    if (!window.confirm('Tem certeza que deseja excluir este lançamento?')) return;
-    const { error } = await supabase.from('lancamentos').delete().eq('id', id);
+    if (!window.confirm('Enviar este lançamento para a lixeira? Dá para restaurar depois.')) return;
+    const { error } = await supabase
+      .from('lancamentos')
+      .update({ apagado_em: new Date().toISOString(), apagado_por: currentUser?.id || null })
+      .eq('id', id);
     if (error) {
         alert('Erro ao excluir: ' + error.message);
     } else {
@@ -355,6 +358,8 @@ function App() {
         const { data, error } = await supabase
           .from('lancamentos')
           .select('*')
+          // A lixeira fica de fora de tudo: DRE, fluxo, conciliação, relatório.
+          .is('apagado_em', null)
           // O id desempata a ordem, e sem ele a carga vinha errada: `created_at`
           // repete em massa — a migração de 2025 gravou 9.180 lançamentos no
           // mesmo instante e cada importação de OFX carimba o lote inteiro de

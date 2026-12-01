@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Lancamento, User, Banco, Categoria, Leilao, Unidade, UnvalidatedTransaction, TransactionFilters } from '../types';
 import { formatCurrency, formatDate, parseDate } from '../utils/format';
-import { Check, X, Search, Filter, FileInput, Plus, Pencil, Trash2, Loader, ArrowUp, ArrowDown, ArrowUpDown, GripVertical, Printer, Clock, FileDown, Link2, Tags, Copy } from 'lucide-react';
+import { Check, X, Search, Filter, FileInput, Plus, Pencil, Trash2, Loader, ArrowUp, ArrowDown, ArrowUpDown, GripVertical, Printer, Clock, FileDown, Link2, Tags, Copy, Undo2 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { ImportModal } from './ImportModal';
 import { generateLancamentosTemplate } from '../utils/importExport';
@@ -43,7 +43,12 @@ const Transactions: React.FC<TransactionsProps> = ({
 }) => {
   const [loading, setLoading] = useState<string | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'all' | 'validation'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'validation' | 'trash'>('all');
+  // Lixeira: lançamento excluído não sai do banco, só ganha `apagado_em`.
+  // Como a carga do App ignora o que está apagado, esta tela busca o seu.
+  const [lixeira, setLixeira] = useState<Lancamento[] | null>(null);
+  const [lixeiraCarregando, setLixeiraCarregando] = useState(false);
+  const carimboDaLixeira = () => ({ apagado_em: new Date().toISOString(), apagado_por: user.id });
   const [sortConfig, setSortConfig] = useState<{ key: SortKey, direction: SortDirection }>({ key: 'data_pagamento', direction: 'desc' });
   const leilaoMap = useMemo(() => new Map(leiloes.map(l => [l.id, l.nome])), [leiloes]);
   const categoryMap = useMemo(() => new Map(categories.map(c => [c.id, c.rubrica])), [categories]);
@@ -126,12 +131,63 @@ const Transactions: React.FC<TransactionsProps> = ({
   }, [localFilters, setFilters]);
 
   useEffect(() => {
-    if (unvalidatedTransactions.length > 0 && activeTab !== 'validation') {
+    // Só puxa de 'all': quem abriu a lixeira fica nela.
+    if (unvalidatedTransactions.length > 0 && activeTab === 'all') {
       setActiveTab('validation');
     } else if (unvalidatedTransactions.length === 0 && activeTab === 'validation') {
       setActiveTab('all');
     }
   }, [unvalidatedTransactions.length, activeTab]);
+
+  const carregarLixeira = async () => {
+    setLixeiraCarregando(true);
+    const { data, error } = await supabase
+      .from('lancamentos')
+      .select('*')
+      .not('apagado_em', 'is', null)
+      .order('apagado_em', { ascending: false })
+      .limit(500);
+    if (error) alert('Nao foi possivel abrir a lixeira: ' + error.message);
+    setLixeira((data as Lancamento[]) || []);
+    setLixeiraCarregando(false);
+  };
+
+  useEffect(() => {
+    if (activeTab === 'trash' && lixeira === null && !lixeiraCarregando) carregarLixeira();
+  }, [activeTab]);
+
+  const handleRestaurar = async (alvo: Lancamento) => {
+    setLoading(alvo.id);
+    const { data, error } = await supabase
+      .from('lancamentos')
+      .update({ apagado_em: null, apagado_por: null })
+      .eq('id', alvo.id)
+      .select()
+      .single();
+    if (error) {
+      alert('Erro ao restaurar: ' + error.message);
+    } else if (data) {
+      // Volta para a lista viva sem precisar recarregar a pagina.
+      setTransactions(prev => prev.some(x => x.id === data.id) ? prev : [...prev, data as Lancamento]);
+      setLixeira(prev => (prev || []).filter(x => x.id !== alvo.id));
+    }
+    setLoading(null);
+  };
+
+  const handleExcluirDeVez = async (alvo: Lancamento) => {
+    if (!window.confirm('Excluir de vez? Depois disso nao tem como recuperar.')) return;
+    setLoading(alvo.id);
+    const { error } = await supabase.from('lancamentos').delete().eq('id', alvo.id);
+    if (error) alert('Erro ao excluir: ' + error.message);
+    else setLixeira(prev => (prev || []).filter(x => x.id !== alvo.id));
+    setLoading(null);
+  };
+
+  const diasNaLixeira = (iso?: string | null) => {
+    if (!iso) return '';
+    const dias = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+    return dias <= 0 ? 'hoje' : dias === 1 ? 'ontem' : `ha ${dias} dias`;
+  };
 
   // Update local filters immediately for a responsive feel
   const updateLocalFilter = <K extends keyof TransactionFilters>(key: K, value: TransactionFilters[K]) => {
@@ -190,9 +246,9 @@ const Transactions: React.FC<TransactionsProps> = ({
   };
   
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Tem certeza que deseja excluir este lançamento?')) return;
+    if (!window.confirm('Enviar este lançamento para a lixeira? Dá para restaurar depois.')) return;
     setLoading(id);
-    const { error } = await supabase.from('lancamentos').delete().eq('id', id);
+    const { error } = await supabase.from('lancamentos').update(carimboDaLixeira()).eq('id', id);
     if (error) {
         alert('Erro ao excluir: ' + error.message);
     } else {
@@ -207,9 +263,9 @@ const Transactions: React.FC<TransactionsProps> = ({
   }
 
   const handleBulkDelete = async (ids: string[]) => {
-    if (!window.confirm(`Tem certeza que deseja excluir ${ids.length} lançamento(s)? Esta ação não pode ser desfeita.`)) return;
+    if (!window.confirm(`Enviar ${ids.length} lançamento(s) para a lixeira? Dá para restaurar depois.`)) return;
     setLoading('bulk');
-    const { error } = await supabase.from('lancamentos').delete().in('id', ids);
+    const { error } = await supabase.from('lancamentos').update(carimboDaLixeira()).in('id', ids);
     if (error) {
         alert('Erro ao excluir: ' + error.message);
     } else {
@@ -463,6 +519,9 @@ const Transactions: React.FC<TransactionsProps> = ({
                 <span className="ml-2 bg-amber-400 text-amber-900 text-xs font-bold w-6 h-6 flex items-center justify-center rounded-full">{unvalidatedTransactions.length}</span>
               )}
             </button>
+            <button onClick={() => setActiveTab('trash')} className={`whitespace-nowrap pb-4 px-1 border-b-2 font-medium text-sm flex items-center gap-2 ${activeTab === 'trash' ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'}`}>
+              <Trash2 size={15} /> Lixeira
+            </button>
         </nav>
       </div>
       
@@ -603,7 +662,7 @@ const Transactions: React.FC<TransactionsProps> = ({
                     <div className="font-medium text-slate-600">
                         Lançamentos Encontrados: <span className="font-bold text-slate-800">{transactionCount}</span>
                     </div>
-                    {selectedIds.size > 0 && (
+                    {activeTab === 'all' && selectedIds.size > 0 && (
                         <span className="text-xs font-semibold text-brand-800 bg-brand-50 px-2 py-1 rounded">{selectedIds.size} selecionado(s)</span>
                     )}
                     <button
@@ -833,6 +892,73 @@ const Transactions: React.FC<TransactionsProps> = ({
             leiloes={leiloes}
             unidades={unidades}
         />
+      )}
+
+      {activeTab === 'trash' && (
+        <div className="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+          <div className="p-4 border-b border-slate-100 text-sm text-slate-600">
+            Lançamento excluído fica guardado aqui. <strong>Restaurar</strong> devolve ele inteiro, com divisão e
+            conciliação. Enquanto estiver na lixeira ele não entra em nenhum relatório.
+          </div>
+          {lixeiraCarregando ? (
+            <div className="p-10 flex justify-center text-slate-400"><Loader className="animate-spin" /></div>
+          ) : (lixeira && lixeira.length > 0) ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 text-slate-600">
+                  <tr>
+                    <th className="px-6 py-4 text-left font-medium">Data</th>
+                    <th className="px-6 py-4 text-left font-medium">Descrição</th>
+                    <th className="px-6 py-4 text-left font-medium">Fornecedor</th>
+                    <th className="px-6 py-4 text-left font-medium">Rubrica</th>
+                    <th className="px-6 py-4 text-right font-medium">Valor</th>
+                    <th className="px-6 py-4 text-left font-medium">Excluído</th>
+                    <th className="px-6 py-4 text-right font-medium">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {lixeira.map(item => {
+                    const dividido = Array.isArray(item.split_revenue) && item.split_revenue.length > 0;
+                    return (
+                      <tr key={item.id} className={loading === item.id ? 'bg-yellow-50 opacity-50' : 'hover:bg-slate-50'}>
+                        <td className="px-6 py-4 text-slate-600">{formatDate(item.data_pagamento)}</td>
+                        <td className="px-6 py-4 text-slate-900">
+                          {item.descricao}
+                          {dividido && <span className="ml-2 text-xs text-slate-500 bg-slate-200 px-1.5 py-0.5 rounded">Dividido</span>}
+                        </td>
+                        <td className="px-6 py-4 text-slate-600">{item.fornecedor}</td>
+                        <td className="px-6 py-4 text-slate-500 truncate max-w-xs">
+                          {dividido ? 'Múltiplas Rubricas' : (item.categoria_id ? categoryMap.get(item.categoria_id) : '')}
+                        </td>
+                        <td className={`px-6 py-4 text-right font-medium ${item.tipo === 'receita' ? 'text-green-600' : 'text-red-600'}`}>
+                          {item.tipo === 'receita' ? '+' : '-'}{formatCurrency(item.valor)}
+                        </td>
+                        <td className="px-6 py-4 text-slate-500">
+                          {diasNaLixeira(item.apagado_em)}
+                          {item.apagado_por && nomeUsuario.get(item.apagado_por) ? ` · ${nomeUsuario.get(item.apagado_por)}` : ''}
+                        </td>
+                        <td className="px-6 py-4 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <button onClick={() => handleRestaurar(item)} disabled={!!loading}
+                              className="flex items-center gap-1.5 bg-sky-50 text-sky-700 hover:bg-sky-100 px-3 py-1.5 rounded-lg text-sm font-medium">
+                              <Undo2 size={15} /> Restaurar
+                            </button>
+                            <button onClick={() => handleExcluirDeVez(item)} disabled={!!loading}
+                              className="p-1.5 rounded text-red-600 hover:bg-red-100" title="Excluir de vez">
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="p-10 text-center text-slate-400">A lixeira está vazia.</div>
+          )}
+        </div>
       )}
       
       {selectedIds.size > 0 && (

@@ -23,6 +23,7 @@ export type Database = {
           saldo_inicial: number
           saldo_inicial_data: string | null
         }
+        ComputedFields: never
         Insert: {
           codigo: string
           created_at?: string | null
@@ -52,6 +53,7 @@ export type Database = {
           id: string
           rubrica: string
         }
+        ComputedFields: never
         Insert: {
           centro: string
           classificacao: string
@@ -80,6 +82,7 @@ export type Database = {
           id: string
           nome: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -99,6 +102,7 @@ export type Database = {
           id: string
           nome: string
         }
+        ComputedFields: never
         Insert: {
           cnpj?: string | null
           created_at?: string | null
@@ -119,6 +123,7 @@ export type Database = {
           id: string
           nome: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -133,6 +138,8 @@ export type Database = {
       }
       lancamentos: {
         Row: {
+          apagado_em: string | null
+          apagado_por: string | null
           approved_by: string | null
           banco_id: string
           categoria_id: string
@@ -164,7 +171,10 @@ export type Database = {
           unidade_id: string | null
           valor: number
         }
+        ComputedFields: never
         Insert: {
+          apagado_em?: string | null
+          apagado_por?: string | null
           approved_by?: string | null
           banco_id: string
           categoria_id: string
@@ -197,6 +207,8 @@ export type Database = {
           valor: number
         }
         Update: {
+          apagado_em?: string | null
+          apagado_por?: string | null
           approved_by?: string | null
           banco_id?: string
           categoria_id?: string
@@ -229,6 +241,13 @@ export type Database = {
           valor?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "lancamentos_apagado_por_fkey"
+            columns: ["apagado_por"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "lancamentos_approved_by_fkey"
             columns: ["approved_by"]
@@ -293,6 +312,7 @@ export type Database = {
           id: string
           nome: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -316,6 +336,7 @@ export type Database = {
           receita_evento: number | null
           unidade_id: string
         }
+        ComputedFields: never
         Insert: {
           categoria_id: string
           comissao_prevista?: number | null
@@ -365,6 +386,7 @@ export type Database = {
           type: string | null
           userId: string | null
         }
+        ComputedFields: never
         Insert: {
           createdAt?: string | null
           entityId?: string | null
@@ -399,6 +421,7 @@ export type Database = {
           sector: string | null
           website: string | null
         }
+        ComputedFields: never
         Insert: {
           description?: string | null
           email?: string | null
@@ -424,15 +447,16 @@ export type Database = {
           created_at: string | null
           data_criacao: string
           id: string
-          itens: Json
+          itens: NonNullable<Json>
           leilao_id: string
           nome_cenario: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           data_criacao: string
           id?: string
-          itens: Json
+          itens: NonNullable<Json>
           leilao_id: string
           nome_cenario: string
         }
@@ -440,7 +464,7 @@ export type Database = {
           created_at?: string | null
           data_criacao?: string
           id?: string
-          itens?: Json
+          itens?: NonNullable<Json>
           leilao_id?: string
           nome_cenario?: string
         }
@@ -463,6 +487,7 @@ export type Database = {
           name: string | null
           role: string | null
         }
+        ComputedFields: never
         Insert: {
           accessLevel?: string | null
           avatar?: string | null
@@ -486,6 +511,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           id: string
           name: string
@@ -501,6 +527,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           id: string
           name: string
@@ -516,6 +543,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           id: string
           name: string
@@ -544,6 +572,7 @@ export type Database = {
           title: string
           type: string | null
         }
+        ComputedFields: never
         Insert: {
           assignee?: string | null
           attendees?: string[] | null
@@ -586,6 +615,7 @@ export type Database = {
           id: string
           nome: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -609,6 +639,7 @@ export type Database = {
           role: string
           unidade_id: string | null
         }
+        ComputedFields: never
         Insert: {
           avatar?: string | null
           created_at?: string | null
@@ -644,7 +675,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      get_user_role: { Args: never; Returns: string }
+      get_user_role: { Args: Record<PropertyKey, never>; Returns: string }
     }
     Enums: {
       [_ in never]: never
