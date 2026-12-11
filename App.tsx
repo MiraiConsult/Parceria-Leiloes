@@ -19,6 +19,7 @@ import Tutorial from './components/Tutorial';
 import { TransactionModal } from './components/TransactionModal';
 import TransactionDetailsModal from './components/TransactionDetailsModal';
 import { supabase } from './supabaseClient';
+import { PortaoTermos } from './components/PortaoTermos';
 import { Loader, ShieldOff } from 'lucide-react';
 import { Period } from './components/PeriodSelector';
 
@@ -454,6 +455,8 @@ function App() {
   }
 
   return (
+    <PortaoTermos supabase={supabase} schema="public" userId={session.user.id} nome={currentUser.name}
+                  sistema="parceria-leiloes" cor="#991b1b">
     <div className="flex min-h-screen bg-white font-sans text-gray-900">
       <Sidebar
         user={currentUser}
@@ -512,6 +515,7 @@ function App() {
         handleDelete={handleDeleteFromModal}
       />
     </div>
+    </PortaoTermos>
   );
 }
 
